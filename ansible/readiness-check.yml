@@ -125,19 +125,52 @@
     - name: "Check 7 - source VMs are powered off in vSphere"
       when: check_vsphere_power_state | bool
       block:
-        - name: Query vCenter
-          vmware.vmware_rest.vcenter_vm_info:
-            names: "{{ plan_vm_names }}"
-            vcenter_validate_certs: false
-          register: vsphere_vms
+        # Plain REST calls rather than vmware.vmware_rest.vcenter_vm_info: that
+        # module fetches /api/vcenter/vm/<id> for every match, and the lab's
+        # vCenter front-end proxy returns 404 for that path. The list endpoint
+        # works and already includes power_state. One query per VM name so we
+        # don't depend on multi-value filter handling.
+        # Host/user/password are injected by the AAP "VMware Credentials" credential.
+        - name: Open a vCenter API session
+          ansible.builtin.uri:
+            url: "https://{{ lookup('env', 'VMWARE_HOST') }}/api/session"
+            method: POST
+            user: "{{ lookup('env', 'VMWARE_USER') }}"
+            password: "{{ lookup('env', 'VMWARE_PASSWORD') }}"
+            force_basic_auth: true
+            validate_certs: false
+            status_code: [200, 201]
+          register: vc_session
+          no_log: true
+
+        - name: Look up each source VM in vCenter
+          ansible.builtin.uri:
+            url: "https://{{ lookup('env', 'VMWARE_HOST') }}/api/vcenter/vm?names={{ item | urlencode }}"
+            headers:
+              vmware-api-session-id: "{{ vc_session.json }}"
+            validate_certs: false
+          loop: "{{ plan_vm_names }}"
+          register: vc_vms
+
+        - name: Close the vCenter API session
+          ansible.builtin.uri:
+            url: "https://{{ lookup('env', 'VMWARE_HOST') }}/api/session"
+            method: DELETE
+            headers:
+              vmware-api-session-id: "{{ vc_session.json }}"
+            validate_certs: false
+            status_code: [200, 204]
+          failed_when: false
+          no_log: true
 
         - name: Evaluate power state
           ansible.builtin.set_fact:
             readiness_failures: "{{ readiness_failures + powered_on_msgs + missing_msgs }}"
-            readiness_passed: "{{ readiness_passed + (['All source VMs are powered off in vSphere'] if not (powered_on_msgs + missing_msgs) else []) }}"
+            readiness_passed: "{{ readiness_passed + (['All source VMs are powered off in vSphere (' ~ vms | map(attribute='name') | join(', ') ~ ')'] if not (powered_on_msgs + missing_msgs) else []) }}"
           vars:
-            found: "{{ vsphere_vms.value | map(attribute='name') | list }}"
-            powered_on: "{{ vsphere_vms.value | rejectattr('power_state', 'equalto', 'POWERED_OFF') | map(attribute='name') | list }}"
+            vms: "{{ vc_vms.results | map(attribute='json') | flatten }}"
+            found: "{{ vms | map(attribute='name') | list }}"
+            powered_on: "{{ vms | rejectattr('power_state', 'equalto', 'POWERED_OFF') | map(attribute='name') | list }}"
             powered_on_msgs: "{{ powered_on | map('regex_replace', '^(.*)$', 'vSphere VM \\1 is POWERED ON - the app owner must shut it down before the migration window') | list }}"
             missing_msgs: "{{ plan_vm_names | difference(found) | map('regex_replace', '^(.*)$', 'vSphere VM \\1 not found in vCenter') | list }}"
 
