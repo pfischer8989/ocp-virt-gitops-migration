@@ -25,7 +25,8 @@ md = vm["metadata"]
 DROP_ANN_PREFIXES = ("kubevirt.io/latest-observed-api-version",
                      "kubevirt.io/storage-observed-api-version",
                      "kubectl.kubernetes.io/last-applied-configuration",
-                     "argocd.argoproj.io/tracking-id")
+                     "argocd.argoproj.io/tracking-id",
+                     "kubemacpool.io/transaction-timestamp")
 ann = {k: v for k, v in (md.get("annotations") or {}).items()
        if not k.startswith(DROP_ANN_PREFIXES)}
 ann["argocd.argoproj.io/sync-options"] = "Prune=false,Delete=false"
