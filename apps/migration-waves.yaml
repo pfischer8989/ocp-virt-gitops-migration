@@ -29,3 +29,8 @@ spec:
     syncOptions:
       # MTV writes defaults/ids into Plan specs; SSA keeps Argo from fighting it.
       - ServerSideApply=true
+      # Argo's default foreground prune adds a foregroundDeletion finalizer the
+      # garbage collector must remove - and MTV's Plan admission webhook denies
+      # that update (GC can't create VMs in the target namespace), leaving the
+      # Plan stuck deleting forever. Background deletion has no such finalizer.
+      - PrunePropagationPolicy=background
