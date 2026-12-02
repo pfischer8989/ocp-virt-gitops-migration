@@ -9,9 +9,15 @@
   vars:
     plan_name: wave-01
     plan_namespace: openshift-mtv
-    migration_name: "{{ plan_name }}-{{ now(utc=true, fmt='%Y%m%d-%H%M%S') }}"
+    migration_name: ""           # optional override; default is <plan>-<UTC timestamp>
 
   tasks:
+    # Pin the name ONCE. A play var built from now() is re-evaluated on every
+    # reference, so the name created and the name handed to the monitor drifted.
+    - name: Fix the migration name
+      ansible.builtin.set_fact:
+        run_migration_name: "{{ migration_name if migration_name | length > 0 else plan_name ~ '-' ~ now(utc=true, fmt='%Y%m%d-%H%M%S') }}"
+
     - name: Create the MTV Migration for plan {{ plan_name }}
       kubernetes.core.k8s:
         state: present
@@ -19,7 +25,7 @@
           apiVersion: forklift.konveyor.io/v1beta1
           kind: Migration
           metadata:
-            name: "{{ migration_name }}"
+            name: "{{ run_migration_name }}"
             namespace: "{{ plan_namespace }}"
             labels:
               migration-wave: "{{ plan_name }}"
@@ -36,9 +42,9 @@
 
     - name: Report
       ansible.builtin.debug:
-        msg: "Migration {{ plan_namespace }}/{{ migration_name }} started for wave {{ plan_name }}"
+        msg: "Migration {{ plan_namespace }}/{{ run_migration_name }} started for wave {{ plan_name }}"
 
     - name: Hand the migration name to the monitor step
       ansible.builtin.set_stats:
         data:
-          migration_name: "{{ migration_name }}"
+          migration_name: "{{ run_migration_name }}"

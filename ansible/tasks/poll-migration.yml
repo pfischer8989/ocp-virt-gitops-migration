@@ -7,6 +7,11 @@
     namespace: "{{ plan_namespace }}"
   register: mig
 
+- name: Fail fast if the Migration does not exist
+  ansible.builtin.fail:
+    msg: "Migration {{ plan_namespace }}/{{ migration_name }} not found - check the name passed from the start step"
+  when: mig.resources | length == 0
+
 - name: Summarise progress
   ansible.builtin.set_fact:
     migration_result: "{{ terminal | map(attribute='type') | first | default('Running') }}"
@@ -34,7 +39,22 @@
   ansible.builtin.debug:
     msg: "{{ migration_progress if migration_progress | length > 0 else ['waiting for MTV to start the migration'] }}"
 
+- name: Migration ended without succeeding
+  ansible.builtin.fail:
+    msg: "Migration {{ migration_name }} ended with {{ migration_result }}"
+  when: migration_finished | bool and migration_result != 'Succeeded'
+
+- name: Migration succeeded
+  ansible.builtin.debug:
+    msg: "Migration {{ migration_name }} succeeded after {{ poll }} poll(s)"
+  when: migration_finished | bool
+
+# include_tasks loops are expanded up front, so a when: on the include is
+# never re-evaluated - end the play here instead of relying on it.
+- name: Stop polling
+  ansible.builtin.meta: end_play
+  when: migration_finished | bool
+
 - name: Wait before the next poll
   ansible.builtin.pause:
     seconds: "{{ poll_interval | int }}"
-  when: not (migration_finished | bool)

@@ -18,24 +18,13 @@
         that: migration_name is defined and migration_name | length > 0
         fail_msg: migration_name was not provided - run this from the workflow or pass it as an extra var
 
-    - name: Poll until the migration finishes
+    - name: Poll until the migration finishes (the poll file ends the play on completion)
       ansible.builtin.include_tasks: tasks/poll-migration.yml
       loop: "{{ range(1, max_polls | int + 1) | list }}"
       loop_control:
         loop_var: poll
         label: "poll {{ poll }}"
-      when: not (migration_finished | default(false))
 
-    - name: Fail if the migration did not finish in time
+    - name: Fail - the migration did not finish in time
       ansible.builtin.fail:
         msg: "Migration {{ migration_name }} did not finish within {{ (poll_interval | int * max_polls | int / 60) | int }} minutes"
-      when: not (migration_finished | default(false))
-
-    - name: Fail if the migration did not succeed
-      ansible.builtin.fail:
-        msg: "Migration {{ migration_name }} ended with {{ migration_result }}"
-      when: migration_result != 'Succeeded'
-
-    - name: Report
-      ansible.builtin.debug:
-        msg: "Migration {{ migration_name }} succeeded"
