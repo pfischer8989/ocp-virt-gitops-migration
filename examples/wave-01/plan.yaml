@@ -12,6 +12,9 @@ metadata:
 spec:
   description: "Wave 01 - 3-tier web app: database + first IIS web server"
   warm: false
+  # VMs land on the pod network (masquerade), where static IPs cannot be kept.
+  # MTV defaults this to true and raises a NetMapPreservingIPsOnPodNetwork warning.
+  preserveStaticIPs: false
   targetNamespace: vm-wave-01
   provider:
     source:

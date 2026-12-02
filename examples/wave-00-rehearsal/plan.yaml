@@ -12,6 +12,9 @@ metadata:
 spec:
   description: "Rehearsal wave - HAProxy VM (not needed on OpenShift, safe to burn)"
   warm: false
+  # VMs land on the pod network (masquerade), where static IPs cannot be kept.
+  # MTV defaults this to true and raises a NetMapPreservingIPsOnPodNetwork warning.
+  preserveStaticIPs: false
   targetNamespace: vm-wave-00-rehearsal
   provider:
     source:
