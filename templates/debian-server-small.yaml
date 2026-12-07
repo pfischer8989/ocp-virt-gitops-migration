@@ -1,0 +1,165 @@
+# OpenShift Virtualization template: Debian 13 (trixie) server VM.
+#
+# Install into the shared "openshift" namespace so it appears in the console
+# catalog (Virtualization > Catalog > Template catalog) for every project:
+#   oc apply -n openshift -f templates/debian-server-small.yaml
+#
+# Create a VM from the CLI:
+#   oc process -n openshift debian-server-small \
+#     -p NAME=deb01 -p SSH_PUBLIC_KEY="$(cat ~/.ssh/id_ed25519.pub)" \
+#     | oc apply -n <namespace> -f -
+#
+# The root disk is imported from the official Debian "genericcloud" qcow2
+# (cloud-init enabled, default user "debian"). Override DEBIAN_IMAGE_URL to
+# pin a dated build or point at an internal mirror for disconnected clusters.
+apiVersion: template.openshift.io/v1
+kind: Template
+metadata:
+  name: debian-server-small
+  labels:
+    template.kubevirt.io/type: vm
+    template.kubevirt.io/version: v0.1.0
+    os.template.kubevirt.io/debian13: 'true'
+    workload.template.kubevirt.io/server: 'true'
+    flavor.template.kubevirt.io/small: 'true'
+    vm.kubevirt.io/template: debian-server-small
+  annotations:
+    openshift.io/display-name: Debian 13 (trixie) VM
+    description: >-
+      Debian 13 server VM imported from the official Debian genericcloud image,
+      configured with cloud-init (user "debian") and the QEMU guest agent.
+    iconClass: icon-debian
+    openshift.io/provider-display-name: Custom
+    openshift.io/documentation-url: https://cloud.debian.org/images/cloud/
+    openshift.io/support-url: https://www.debian.org/support
+    tags: kubevirt,virtualmachine,linux,debian
+    template.kubevirt.io/provider: Custom
+    template.kubevirt.io/editable: |
+      /objects[0].spec.template.spec.domain.cpu.cores
+      /objects[0].spec.template.spec.domain.memory.guest
+      /objects[0].spec.template.spec.domain.devices.disks
+      /objects[0].spec.template.spec.volumes
+      /objects[0].spec.template.spec.networks
+    name.os.template.kubevirt.io/debian13: Debian 13
+    defaults.template.kubevirt.io/disk: rootdisk
+    defaults.template.kubevirt.io/network: default
+objects:
+- apiVersion: kubevirt.io/v1
+  kind: VirtualMachine
+  metadata:
+    name: ${NAME}
+    labels:
+      app: ${NAME}
+      vm.kubevirt.io/template: debian-server-small
+      vm.kubevirt.io/template.namespace: openshift
+      vm.kubevirt.io/template.version: v0.1.0
+    annotations:
+      description: Debian 13 VM
+  spec:
+    runStrategy: ${RUN_STRATEGY}
+    dataVolumeTemplates:
+    - apiVersion: cdi.kubevirt.io/v1beta1
+      kind: DataVolume
+      metadata:
+        name: ${NAME}-rootdisk
+      spec:
+        source:
+          http:
+            url: ${DEBIAN_IMAGE_URL}
+        storage:
+          resources:
+            requests:
+              storage: ${DISK_SIZE}
+    template:
+      metadata:
+        labels:
+          kubevirt.io/domain: ${NAME}
+          kubevirt.io/size: small
+          app: ${NAME}
+        annotations:
+          vm.kubevirt.io/os: debian13
+          vm.kubevirt.io/workload: server
+          vm.kubevirt.io/flavor: small
+      spec:
+        architecture: amd64
+        domain:
+          cpu:
+            cores: ${{CPU_CORES}}
+            sockets: 1
+            threads: 1
+          memory:
+            guest: ${MEMORY}
+          devices:
+            disks:
+            - name: rootdisk
+              bootOrder: 1
+              disk:
+                bus: virtio
+            - name: cloudinitdisk
+              disk:
+                bus: virtio
+            interfaces:
+            - name: default
+              masquerade: {}
+              model: virtio
+            rng: {}
+          features:
+            acpi: {}
+            smm:
+              enabled: true
+          firmware:
+            bootloader:
+              efi:
+                secureBoot: false
+        evictionStrategy: LiveMigrate
+        terminationGracePeriodSeconds: 180
+        networks:
+        - name: default
+          pod: {}
+        volumes:
+        - name: rootdisk
+          dataVolume:
+            name: ${NAME}-rootdisk
+        - name: cloudinitdisk
+          cloudInitNoCloud:
+            userData: |-
+              #cloud-config
+              hostname: ${NAME}
+              user: debian
+              password: ${CLOUD_USER_PASSWORD}
+              chpasswd: { expire: False }
+              ssh_pwauth: True
+              ssh_authorized_keys:
+                - ${SSH_PUBLIC_KEY}
+              package_update: true
+              packages:
+                - qemu-guest-agent
+              runcmd:
+                - systemctl enable --now qemu-guest-agent
+parameters:
+- name: NAME
+  description: VM name
+  generate: expression
+  from: debian-[a-z0-9]{8}
+- name: DEBIAN_IMAGE_URL
+  description: URL of the Debian genericcloud qcow2 image to import as the root disk
+  value: https://cloud.debian.org/images/cloud/trixie/latest/debian-13-genericcloud-amd64.qcow2
+- name: DISK_SIZE
+  description: Root disk size (the image is grown to fill it on first boot)
+  value: 30Gi
+- name: CPU_CORES
+  description: Number of vCPU cores
+  value: '1'
+- name: MEMORY
+  description: Guest memory
+  value: 2Gi
+- name: RUN_STRATEGY
+  description: Always, Halted, Manual, RerunOnFailure
+  value: Always
+- name: CLOUD_USER_PASSWORD
+  description: Password for the "debian" user (console and SSH)
+  generate: expression
+  from: '[a-z0-9]{4}-[a-z0-9]{4}-[a-z0-9]{4}'
+- name: SSH_PUBLIC_KEY
+  description: Optional SSH public key authorized for the "debian" user
+  value: ''
